@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SUKA News Edisi 26 — Flipbook</title>
+  <style>
+    :root {
+      --bg: #101512;
+      --panel: #19221d;
+      --border: #2c3b32;
+      --text: #eef3ef;
+      --muted: #9eb1a5;
+      --accent: #d4af37;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      height: 54px;
+      padding: 0 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 20;
+    }
+
+    .title {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .title span { color: var(--accent); }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    button {
+      background: #24322a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    button:hover:not(:disabled) {
+      background: #304338;
+      border-color: var(--accent);
+    }
+
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    #pageInput {
+      width: 50px;
+      padding: 5px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      text-align: center;
+      font-size: 13px;
+    }
+
+    main {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 54px;
+      overflow: auto;
+    }
+
+    #status {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 14px;
+      background: rgba(16, 21, 18, 0.72);
+      z-index: 10;
+    }
+
+    #flipbook-wrap {
+      width: 100%;
+      max-width: min(94vw, 1500px);
+      display: flex;
+      justify-content: center;
+      transform-origin: center center;
+      transition: transform 0.18s ease;
+    }
+
+    .page {
+      background: #fff;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .page img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .page-placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #555;
+      font-size: 13px;
+      background: #f4f5f4;
+    }
+
+    .nav-arrow {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 42px;
+      height: 64px;
+      border-radius: 8px;
+      background: rgba(25, 34, 29, 0.88);
+      font-size: 20px;
+      z-index: 15;
+    }
+
+    #prevOverlay { left: 12px; }
+    #nextOverlay { right: 12px; }
+
+    @media (max-width: 768px) {
+      main { padding: 8px; }
+      .nav-arrow, .hide-mobile { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title"><span>SUKA News</span> Edisi 26</div>
+    <div class="controls">
+      <button id="prevBtn" disabled>‹</button>
+      <input id="pageInput" type="number" min="1" value="1" disabled />
+      <span id="totalText" style="font-size:13px;color:var(--muted)">/ -</span>
+      <button id="nextBtn" disabled>›</button>
+      <button id="zoomOutBtn" class="hide-mobile">−</button>
+      <button id="zoomInBtn" class="hide-mobile">+</button>
+      <button id="fullscreenBtn">⛶</button>
+    </div>
+  </header>
+
+  <main>
+    <button id="prevOverlay" class="nav-arrow" disabled>‹</button>
+    <div id="status">Memuat PDF...</div>
+    <div id="flipbook-wrap">
+      <div id="flipbook"></div>
+    </div>
+    <button id="nextOverlay" class="nav-arrow" disabled>›</button>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/page-flip@2.0.7/dist/js/page-flip.browser.js"></script>
+  <script>
+    const PDF_URL = "./en-suka-news-26.pdf";
+    const RENDER_SCALE = window.innerWidth < 768 ? 1.15 : 1.45;
+
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+
+    const statusEl = document.getElementById("status");
+    const flipbookEl = document.getElementById("flipbook");
+    const flipbookWrap = document.getElementById("flipbook-wrap");
+    const pageInput = document.getElementById("pageInput");
+    const totalText = document.getElementById("totalText");
+    const prevBtn = document.getElementById("prevBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const prevOverlay = document.getElementById("prevOverlay");
+    const nextOverlay = document.getElementById("nextOverlay");
+
+    let pdfDoc = null;
+    let pageFlip = null;
+    let totalPages = 0;
+    const rendered = new Set();
+    const rendering = new Map();
+
+    async function renderPage(pageNum) {
+      if (pageNum < 1 || pageNum > totalPages) return;
+      if (rendered.has(pageNum)) return;
+      if (rendering.has(pageNum)) return rendering.get(pageNum);
+
+      const task = (async () => {
+        const page = await pdfDoc.getPage(pageNum);
+        const viewport = page.getViewport({ scale: RENDER_SCALE });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext("2d");
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        const container = flipbookEl.querySelector(`[data-page="${pageNum}"]`);
+        if (container) {
+          const img = document.createElement("img");
+          img.src = canvas.toDataURL("image/jpeg", 0.86);
+          img.alt = `Halaman ${pageNum}`;
+          container.innerHTML = "";
+          container.appendChild(img);
+        }
+        rendered.add(pageNum);
+      })();
+
+      rendering.set(pageNum, task);
+      try {
+        await task;
+      } finally {
+        rendering.delete(pageNum);
+      }
+    }
+
+    async function ensureAround(centerPage) {
+      const targets = [centerPage - 1, centerPage, centerPage + 1, centerPage + 2]
+        .filter((p) => p >= 1 && p <= totalPages);
+      await Promise.all(targets.map(renderPage));
+    }
+
+    function updateUI() {
+      if (!pageFlip) return;
+      const current = pageFlip.getCurrentPageIndex() + 1;
+      pageInput.value = current;
+      prevBtn.disabled = prevOverlay.disabled = current <= 1;
+      nextBtn.disabled = nextOverlay.disabled = current >= totalPages;
+      ensureAround(current);
+    }
+
+    async function init() {
+      try {
+        pdfDoc = await pdfjsLib.getDocument(PDF_URL).promise;
+        totalPages = pdfDoc.numPages;
+        totalText.textContent = `/ ${totalPages}`;
+        pageInput.max = totalPages;
+        pageInput.disabled = false;
+
+        const firstPage = await pdfDoc.getPage(1);
+        const v1 = firstPage.getViewport({ scale: 1 });
+        const baseWidth = Math.round(v1.width);
+        const baseHeight = Math.round(v1.height);
+
+        for (let i = 1; i <= totalPages; i++) {
+          const div = document.createElement("div");
+          div.className = "page";
+          div.dataset.page = String(i);
+          if (i === 1 || i === totalPages) div.dataset.density = "hard";
+          div.innerHTML = `<div class="page-placeholder">Memuat hal. ${i}...</div>`;
+          flipbookEl.appendChild(div);
+        }
+
+        const isMobile = window.innerWidth < 768;
+        pageFlip = new St.PageFlip(flipbookEl, {
+          width: baseWidth,
+          height: baseHeight,
+          size: "stretch",
+          minWidth: 280,
+          maxWidth: 1100,
+          minHeight: 400,
+          maxHeight: 1550,
+          maxShadowOpacity: 0.45,
+          showCover: true,
+          mobileScrollSupport: true,
+          usePortrait: isMobile
+        });
+
+        pageFlip.loadFromHTML(document.querySelectorAll(".page"));
+        pageFlip.on("flip", updateUI);
+
+        await ensureAround(1);
+        statusEl.style.display = "none";
+        updateUI();
+      } catch (err) {
+        statusEl.innerHTML =
+          "Gagal memuat PDF. Pastikan file <code>en-suka-news-26.pdf</code> ada di folder yang sama dan dibuka lewat server/hosting.";
+      }
+    }
+
+    prevBtn.onclick = prevOverlay.onclick = () => pageFlip?.flipPrev();
+    nextBtn.onclick = nextOverlay.onclick = () => pageFlip?.flipNext();
+
+    pageInput.addEventListener("change", async () => {
+      if (!pageFlip) return;
+      const target = Math.max(1, Math.min(totalPages, parseInt(pageInput.value, 10) || 1));
+      await ensureAround(target);
+      pageFlip.flip(target - 1);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (!pageFlip || document.activeElement === pageInput) return;
+      if (e.key === "ArrowLeft") pageFlip.flipPrev();
+      if (e.key === "ArrowRight") pageFlip.flipNext();
+    });
+
+    window.addEventListener("resize", () => pageFlip?.update());
+
+    let zoom = 1;
+    document.getElementById("zoomInBtn").onclick = () => {
+      zoom = Math.min(1.6, +(zoom + 0.15).toFixed(2));
+      flipbookWrap.style.transform = `scale(${zoom})`;
+    };
+    document.getElementById("zoomOutBtn").onclick = () => {
+      zoom = Math.max(0.7, +(zoom - 0.15).toFixed(2));
+      flipbookWrap.style.transform = `scale(${zoom})`;
+    };
+
+    document.getElementById("fullscreenBtn").onclick = () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+      else document.exitFullscreen();
+    };
+
+    init();
+  </script>
+</body>
+</html>
